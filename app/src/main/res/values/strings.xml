@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">ContactsApp</string>
+    <string name="error_message_standart">Не удалось загрузить контакты</string>
 </resources>
