@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.contactsapp.core.AppConstants
+import com.example.contactsapp.core.normalizePhoneNumber
 
 class PhoneCaller(private val context: Context) {
 
@@ -21,7 +22,6 @@ class PhoneCaller(private val context: Context) {
     }
 
     private fun buildTelUri(rawNumber: String): Uri {
-        val normalized = rawNumber.filter { it.isDigit() || it == '+' }
-        return Uri.parse(AppConstants.TEL_SCHEME + normalized)
+        return Uri.parse(AppConstants.TEL_SCHEME + normalizePhoneNumber(rawNumber))
     }
 }

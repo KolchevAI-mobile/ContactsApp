@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import com.example.contactsapp.R
-import com.example.contactsapp.core.AppConstants
 import com.example.contactsapp.data.model.Contact
 import com.example.contactsapp.ui.theme.avatarColorForContact
 
@@ -187,20 +186,4 @@ fun EmptyPlaceholder(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-private fun groupContactsByLetter(contacts: List<Contact>): List<Pair<Char, List<Contact>>> {
-    return contacts
-        .groupBy { contact ->
-            contact.name.firstOrNull()?.uppercaseChar() ?: AppConstants.CONTACTS_GROUP_OTHER
-        }
-        .toList()
-        .sortedWith(
-            compareBy<Pair<Char, List<Contact>>> { (letter, _) ->
-                if (letter == AppConstants.CONTACTS_GROUP_OTHER) 1 else 0
-            }.thenBy { it.first },
-        )
-        .map { (letter, group) ->
-            letter to group.sortedBy { it.name.lowercase() }
-        }
 }
