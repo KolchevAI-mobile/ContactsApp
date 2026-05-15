@@ -1,4 +1,9 @@
 <resources>
     <string name="app_name">ContactsApp</string>
     <string name="error_message_standart">Не удалось загрузить контакты</string>
+    <string name="contacts_permission_denied">Нет доступа к контактам. Разреши доступ в настройках или попробуй снова.</string>
+    <string name="call_permission_denied">Нет разрешения на звонок. Открыт набор номера.</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_settings">Настройки</string>
+    <string name="contacts_empty">На устройстве нет контактов с номером телефона.</string>
 </resources>

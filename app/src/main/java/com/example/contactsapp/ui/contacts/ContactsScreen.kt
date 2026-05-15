@@ -34,9 +34,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.contactsapp.data.model.Contact
 import com.example.contactsapp.ui.theme.AvatarColors
-import com.example.contactsapp.ui.theme.LetterHeader
-import com.example.contactsapp.ui.theme.LetterHeaderDark
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,60 +42,90 @@ fun ContactsScreen(
     contacts: List<Contact>,
     onContactClick: (Contact) -> Unit,
     modifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(),
+    showTopBar: Boolean = true,
 ) {
     val groups = remember(contacts) { groupContacts(contacts) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Контакты",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
+    if (showTopBar) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = { ContactsTopBar() },
+        ) { innerPadding ->
+            ContactsListContent(
+                contacts = contacts,
+                groups = groups,
+                onContactClick = onContactClick,
+                padding = innerPadding,
+            )
+        }
+    } else {
+        ContactsListContent(
+            contacts = contacts,
+            groups = groups,
+            onContactClick = onContactClick,
+            padding = padding,
+            modifier = modifier.fillMaxSize(),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContactsTopBar() {
+    TopAppBar(
+        title = {
+            Text(
+                text = "Контакты",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
             )
         },
-    ) { padding ->
-        if (contacts.isEmpty()) {
-            EmptyPlaceholder(
-                text = "Нет контактов",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-            return@Scaffold
-        }
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+        ),
+    )
+}
 
-        LazyColumn(
-            modifier = Modifier
+@Composable
+private fun ContactsListContent(
+    contacts: List<Contact>,
+    groups: List<Pair<Char, List<Contact>>>,
+    onContactClick: (Contact) -> Unit,
+    padding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    if (contacts.isEmpty()) {
+        EmptyPlaceholder(
+            text = "Нет контактов",
+            modifier = modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            groups.forEach { (letter, itemsInGroup) ->
-                item(key = "header_$letter") {
-                    SectionHeader(letter = letter)
-                }
-                items(
-                    items = itemsInGroup,
-                    key = { it.id },
-                ) { contact ->
-                    ContactRow(
-                        contact = contact,
-                        onClick = { onContactClick(contact) },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 72.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier.padding(padding),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        groups.forEach { (letter, itemsInGroup) ->
+            item(key = "header_$letter") {
+                SectionHeader(letter = letter)
+            }
+            items(
+                items = itemsInGroup,
+                key = { it.id },
+            ) { contact ->
+                ContactRow(
+                    contact = contact,
+                    onClick = { onContactClick(contact) },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 72.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
         }
     }
@@ -106,8 +133,6 @@ fun ContactsScreen(
 
 @Composable
 private fun SectionHeader(letter: Char) {
-    val headerColor = if (isSystemInDarkTheme()) LetterHeaderDark else LetterHeader
-
     Text(
         text = letter.toString(),
         modifier = Modifier
@@ -115,7 +140,7 @@ private fun SectionHeader(letter: Char) {
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelLarge,
-        color = headerColor,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
