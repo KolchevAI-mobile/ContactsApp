@@ -1,7 +1,9 @@
 package com.example.contactsapp.ui.contacts
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,9 +30,12 @@ fun ContactsRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var hasPermission by remember { mutableStateOf<Boolean?>(null) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasPermission = granted
         if (granted) {
             viewModel.loadContacts()
         }
@@ -35,6 +43,7 @@ fun ContactsRoute(
 
     LaunchedEffect(Unit) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS,) == PackageManager.PERMISSION_GRANTED
+        hasPermission = granted
         if (granted) {
             viewModel.loadContacts()
         } else {
@@ -42,18 +51,34 @@ fun ContactsRoute(
         }
     }
 
-    // пока нет экрана контактов, реализовал вот такую заглушку
-    when(val uiState = state) {
-        is ContactsUiState.Loading -> {
+    when {
+        hasPermission == false -> {
+            EmptyPlaceholder(
+                text = "Нет доступа к контактам",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        state is ContactsUiState.Loading -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         }
-        is ContactsUiState.Success -> {
-            Text("${uiState.contacts.size}")
+
+        state is ContactsUiState.Success -> {
+            ContactsScreen(
+                contacts = (state as ContactsUiState.Success).contacts,
+                onContactClick = { contact ->
+                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.phone}"))
+                    context.startActivity(intent)
+                }
+            )
         }
-        is ContactsUiState.Error -> {
-            Text(uiState.message)
+
+        state is ContactsUiState.Error -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text((state as ContactsUiState.Error).message)
+            }
         }
     }
 }
