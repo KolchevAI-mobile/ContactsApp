@@ -15,24 +15,25 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ContactsViewModel @Inject constructor(
-    private val repository: ContactsRepository,
-    @ApplicationContext private val context: Context,
+    private val contactsRepository: ContactsRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow<ContactsUiState>(ContactsUiState.Loading)
-    val state: StateFlow<ContactsUiState> = _state.asStateFlow()
+    private val _uiState = MutableStateFlow<ContactsUiState>(ContactsUiState.Loading)
+    val uiState: StateFlow<ContactsUiState> = _uiState.asStateFlow()
 
     fun loadContacts() {
         viewModelScope.launch {
-            _state.value = ContactsUiState.Loading
-            try {
-                val contacts = repository.getContacts()
-                _state.value = ContactsUiState.Success(contacts)
-            } catch (e: Exception) {
-                _state.value = ContactsUiState.Error(
-                    e.message ?: context.getString(R.string.error_message_standart),
-                )
-            }
+            _uiState.value = ContactsUiState.Loading
+            runCatching { contactsRepository.getContactList() }
+                .onSuccess { list ->
+                    _uiState.value = ContactsUiState.Success(list)
+                }
+                .onFailure { error ->
+                    _uiState.value = ContactsUiState.Error(
+                        error.message ?: appContext.getString(R.string.error_load_contacts),
+                    )
+                }
         }
     }
 }

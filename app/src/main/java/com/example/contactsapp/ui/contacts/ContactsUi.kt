@@ -21,15 +21,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import com.example.contactsapp.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScaffold(
+    snackbarHostState: SnackbarHostState?,
     modifier: Modifier = Modifier,
-    snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
@@ -37,24 +39,28 @@ fun ContactsScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
             if (snackbarHostState != null) {
-                SnackbarHost(snackbarHostState)
+                SnackbarHost(hostState = snackbarHostState)
             }
         },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Контакты",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
+        topBar = { ContactsTopBar() },
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContactsTopBar() {
+    TopAppBar(
+        title = {
+            Text(
+                text = stringResource(R.string.screen_title_contacts),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
             )
         },
-        content = content,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+        ),
     )
 }
 
@@ -74,16 +80,20 @@ fun ContactsLoadingContent(padding: PaddingValues) {
 fun ContactsMessageContent(
     message: String,
     padding: PaddingValues,
-    primaryAction: String? = null,
+    primaryActionLabel: String? = null,
     onPrimaryAction: (() -> Unit)? = null,
-    secondaryAction: String? = null,
+    secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
+    val horizontalPadding = dimensionResource(R.dimen.message_screen_padding_horizontal)
+    val primaryTop = dimensionResource(R.dimen.message_button_top_padding)
+    val secondaryTop = dimensionResource(R.dimen.message_secondary_button_top_padding)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = horizontalPadding),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -94,23 +104,23 @@ fun ContactsMessageContent(
             textAlign = TextAlign.Center,
         )
 
-        if (primaryAction != null && onPrimaryAction != null) {
+        if (primaryActionLabel != null && onPrimaryAction != null) {
             Button(
                 onClick = onPrimaryAction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 24.dp),
+                    .padding(top = primaryTop),
             ) {
-                Text(primaryAction)
+                Text(primaryActionLabel)
             }
         }
 
-        if (secondaryAction != null && onSecondaryAction != null) {
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
             TextButton(
                 onClick = onSecondaryAction,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = secondaryTop),
             ) {
-                Text(secondaryAction)
+                Text(secondaryActionLabel)
             }
         }
     }

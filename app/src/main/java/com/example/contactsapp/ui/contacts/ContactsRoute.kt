@@ -1,8 +1,8 @@
 package com.example.contactsapp.ui.contacts
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,98 +18,79 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.contactsapp.R
+import com.example.contactsapp.core.AppConstants
+import com.example.contactsapp.core.PermissionChecker
 import com.example.contactsapp.data.model.Contact
 import kotlinx.coroutines.launch
-
-private enum class ContactsPermission {
-    Checking,
-    Granted,
-    Denied,
-}
 
 @Composable
 fun ContactsRoute(
     viewModel: ContactsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val phoneCaller = remember { PhoneCaller(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var contactsPermission by remember { mutableStateOf(ContactsPermission.Checking) }
-    var pendingCallContact by remember { mutableStateOf<Contact?>(null) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    fun hasReadContacts(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    var readPermission by remember { mutableStateOf(ReadContactsPermission.Checking) }
+    var contactWaitingForCallPermission by remember { mutableStateOf<Contact?>(null) }
 
     val readContactsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            contactsPermission = ContactsPermission.Granted
-            viewModel.loadContacts()
+    ) { isGranted ->
+        readPermission = if (isGranted) {
+            ReadContactsPermission.Granted
         } else {
-            contactsPermission = ContactsPermission.Denied
+            ReadContactsPermission.Denied
+        }
+        if (isGranted) {
+            viewModel.loadContacts()
         }
     }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        val contact = pendingCallContact
-        pendingCallContact = null
+    ) { isGranted ->
+        val contact = contactWaitingForCallPermission ?: return@rememberLauncherForActivityResult
 
-        if (contact == null) return@rememberLauncherForActivityResult
-
-        if (granted && !placePhoneCall(context, contact.phone)) {
-            openDialer(context, contact.phone)
-        } else if (!granted) {
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    context.getString(R.string.call_permission_denied),
-                )
-            }
-            openDialer(context, contact.phone)
-        }
-    }
-
-    fun requestReadContacts() {
-        readContactsLauncher.launch(Manifest.permission.READ_CONTACTS)
-    }
-
-    fun openAppSettings() {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null),
-            ),
+        handleCallAfterPermission(
+            context = context,
+            isCallGranted = isGranted,
+            phoneCaller = phoneCaller,
+            phoneNumber = contact.phone,
+            snackbarHostState = snackbarHostState,
+            scope = scope,
         )
     }
 
-    fun onContactClick(contact: Contact) {
-        val canCall = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CALL_PHONE,
-        ) == PackageManager.PERMISSION_GRANTED
+    fun requestReadContactsPermission() {
+        readContactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+    }
 
-        if (canCall) {
-            if (!placePhoneCall(context, contact.phone)) {
-                openDialer(context, contact.phone)
-            }
+    fun openApplicationSettings() {
+        val settingsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts(AppConstants.PACKAGE_URI_SCHEME, context.packageName, null),
+        )
+        context.startActivity(settingsIntent)
+    }
+
+    fun onContactClicked(contact: Contact) {
+        val canCallDirectly = PermissionChecker.isGranted(context, Manifest.permission.CALL_PHONE)
+        if (canCallDirectly) {
+            startCallOrDialer(phoneCaller, contact.phone)
         } else {
-            pendingCallContact = contact
+            contactWaitingForCallPermission = contact
             callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
         }
     }
@@ -117,10 +99,11 @@ fun ContactsRoute(
         val observer = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
 
-            if (!hasReadContacts()) return@LifecycleEventObserver
+            val hasReadAccess = PermissionChecker.isGranted(context, Manifest.permission.READ_CONTACTS)
+            if (!hasReadAccess) return@LifecycleEventObserver
 
-            if (contactsPermission == ContactsPermission.Denied) {
-                contactsPermission = ContactsPermission.Granted
+            if (readPermission == ReadContactsPermission.Denied) {
+                readPermission = ReadContactsPermission.Granted
                 viewModel.loadContacts()
             }
         }
@@ -128,59 +111,126 @@ fun ContactsRoute(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (hasReadContacts()) {
-            contactsPermission = ContactsPermission.Granted
+    LaunchedEffect(Unit) {
+        val hasReadAccess = PermissionChecker.isGranted(context, Manifest.permission.READ_CONTACTS)
+        if (hasReadAccess) {
+            readPermission = ReadContactsPermission.Granted
             viewModel.loadContacts()
         } else {
-            requestReadContacts()
+            requestReadContactsPermission()
         }
     }
 
     ContactsScaffold(
-        modifier = Modifier,
         snackbarHostState = snackbarHostState,
+        modifier = Modifier,
     ) { padding ->
-        when (contactsPermission) {
-            ContactsPermission.Checking -> ContactsLoadingContent(padding)
+        ContactsRouteContent(
+            readPermission = readPermission,
+            uiState = uiState,
+            padding = padding,
+            onRetryReadPermission = { requestReadContactsPermission() },
+            onOpenSettings = { openApplicationSettings() },
+            onRetryLoadContacts = { viewModel.loadContacts() },
+            onContactClick = ::onContactClicked,
+        )
+    }
+}
 
-            ContactsPermission.Denied -> ContactsMessageContent(
-                message = context.getString(R.string.contacts_permission_denied),
-                padding = padding,
-                primaryAction = context.getString(R.string.action_retry),
-                onPrimaryAction = { requestReadContacts() },
-                secondaryAction = context.getString(R.string.action_settings),
-                onSecondaryAction = { openAppSettings() },
-            )
+@Composable
+private fun ContactsRouteContent(
+    readPermission: ReadContactsPermission,
+    uiState: ContactsUiState,
+    padding: androidx.compose.foundation.layout.PaddingValues,
+    onRetryReadPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRetryLoadContacts: () -> Unit,
+    onContactClick: (Contact) -> Unit,
+) {
+    val retryLabel = stringResource(R.string.action_retry)
+    val settingsLabel = stringResource(R.string.action_settings)
 
-            ContactsPermission.Granted -> when (val uiState = state) {
-                ContactsUiState.Loading -> ContactsLoadingContent(padding)
+    when (readPermission) {
+        ReadContactsPermission.Checking -> ContactsLoadingContent(padding)
 
-                is ContactsUiState.Success -> {
-                    if (uiState.contacts.isEmpty()) {
-                        ContactsMessageContent(
-                            message = context.getString(R.string.contacts_empty),
-                            padding = padding,
-                            primaryAction = context.getString(R.string.action_retry),
-                            onPrimaryAction = { viewModel.loadContacts() },
-                        )
-                    } else {
-                        ContactsScreen(
-                            contacts = uiState.contacts,
-                            onContactClick = ::onContactClick,
-                            padding = padding,
-                            showTopBar = false,
-                        )
-                    }
-                }
+        ReadContactsPermission.Denied -> ContactsMessageContent(
+            message = stringResource(R.string.contacts_permission_denied),
+            padding = padding,
+            primaryActionLabel = retryLabel,
+            onPrimaryAction = onRetryReadPermission,
+            secondaryActionLabel = settingsLabel,
+            onSecondaryAction = onOpenSettings,
+        )
 
-                is ContactsUiState.Error -> ContactsMessageContent(
-                    message = uiState.message,
+        ReadContactsPermission.Granted -> ContactsDataContent(
+            uiState = uiState,
+            padding = padding,
+            retryLabel = retryLabel,
+            onRetryLoadContacts = onRetryLoadContacts,
+            onContactClick = onContactClick,
+        )
+    }
+}
+
+@Composable
+private fun ContactsDataContent(
+    uiState: ContactsUiState,
+    padding: androidx.compose.foundation.layout.PaddingValues,
+    retryLabel: String,
+    onRetryLoadContacts: () -> Unit,
+    onContactClick: (Contact) -> Unit,
+) {
+    when (uiState) {
+        ContactsUiState.Loading -> ContactsLoadingContent(padding)
+
+        is ContactsUiState.Success -> {
+            if (uiState.contacts.isEmpty()) {
+                ContactsMessageContent(
+                    message = stringResource(R.string.contacts_empty),
                     padding = padding,
-                    primaryAction = context.getString(R.string.action_retry),
-                    onPrimaryAction = { viewModel.loadContacts() },
+                    primaryActionLabel = retryLabel,
+                    onPrimaryAction = onRetryLoadContacts,
+                )
+            } else {
+                ContactsScreen(
+                    contacts = uiState.contacts,
+                    onContactClick = onContactClick,
+                    padding = padding,
                 )
             }
         }
+
+        is ContactsUiState.Error -> ContactsMessageContent(
+            message = uiState.message,
+            padding = padding,
+            primaryActionLabel = retryLabel,
+            onPrimaryAction = onRetryLoadContacts,
+        )
     }
+}
+
+private fun startCallOrDialer(phoneCaller: PhoneCaller, phoneNumber: String) {
+    val callStarted = phoneCaller.placeCall(phoneNumber)
+    if (!callStarted) {
+        phoneCaller.openDialer(phoneNumber)
+    }
+}
+
+private fun handleCallAfterPermission(
+    context: Context,
+    isCallGranted: Boolean,
+    phoneCaller: PhoneCaller,
+    phoneNumber: String,
+    snackbarHostState: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    if (isCallGranted) {
+        startCallOrDialer(phoneCaller, phoneNumber)
+        return
+    }
+
+    scope.launch {
+        snackbarHostState.showSnackbar(context.getString(R.string.call_permission_denied))
+    }
+    phoneCaller.openDialer(phoneNumber)
 }

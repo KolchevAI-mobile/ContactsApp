@@ -18,87 +18,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.contactsapp.R
+import com.example.contactsapp.core.AppConstants
 import com.example.contactsapp.data.model.Contact
-import com.example.contactsapp.ui.theme.AvatarColors
-import androidx.compose.material3.ExperimentalMaterial3Api
+import com.example.contactsapp.ui.theme.avatarColorForContact
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScreen(
     contacts: List<Contact>,
     onContactClick: (Contact) -> Unit,
-    modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(),
-    showTopBar: Boolean = true,
-) {
-    val groups = remember(contacts) { groupContacts(contacts) }
-
-    if (showTopBar) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = { ContactsTopBar() },
-        ) { innerPadding ->
-            ContactsListContent(
-                contacts = contacts,
-                groups = groups,
-                onContactClick = onContactClick,
-                padding = innerPadding,
-            )
-        }
-    } else {
-        ContactsListContent(
-            contacts = contacts,
-            groups = groups,
-            onContactClick = onContactClick,
-            padding = padding,
-            modifier = modifier.fillMaxSize(),
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ContactsTopBar() {
-    TopAppBar(
-        title = {
-            Text(
-                text = "Контакты",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-        ),
-    )
-}
-
-@Composable
-private fun ContactsListContent(
-    contacts: List<Contact>,
-    groups: List<Pair<Char, List<Contact>>>,
-    onContactClick: (Contact) -> Unit,
     padding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val groupedContacts = remember(contacts) { groupContactsByLetter(contacts) }
+
     if (contacts.isEmpty()) {
         EmptyPlaceholder(
-            text = "Нет контактов",
+            message = stringResource(R.string.contacts_empty_short),
             modifier = modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -107,23 +55,29 @@ private fun ContactsListContent(
     }
 
     LazyColumn(
-        modifier = modifier.padding(padding),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(padding),
+        contentPadding = PaddingValues(
+            bottom = dimensionResource(R.dimen.list_bottom_padding),
+        ),
     ) {
-        groups.forEach { (letter, itemsInGroup) ->
+        groupedContacts.forEach { (letter, groupItems) ->
             item(key = "header_$letter") {
                 SectionHeader(letter = letter)
             }
             items(
-                items = itemsInGroup,
-                key = { it.id },
+                items = groupItems,
+                key = { contact -> contact.id },
             ) { contact ->
-                ContactRow(
+                ContactListItem(
                     contact = contact,
                     onClick = { onContactClick(contact) },
                 )
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 72.dp),
+                    modifier = Modifier.padding(
+                        start = dimensionResource(R.dimen.divider_start_padding),
+                    ),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
@@ -138,28 +92,34 @@ private fun SectionHeader(letter: Char) {
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(
+                horizontal = dimensionResource(R.dimen.section_header_padding_horizontal),
+                vertical = dimensionResource(R.dimen.section_header_padding_vertical),
+            ),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
 @Composable
-private fun ContactRow(
+private fun ContactListItem(
     contact: Contact,
     onClick: () -> Unit,
 ) {
+    val rowPaddingH = dimensionResource(R.dimen.contact_row_padding_horizontal)
+    val rowPaddingV = dimensionResource(R.dimen.contact_row_padding_vertical)
+    val rowGap = dimensionResource(R.dimen.contact_row_gap)
+    val namePhoneGap = dimensionResource(R.dimen.contact_name_phone_gap)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = rowPaddingH, vertical = rowPaddingV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ContactAvatar(contact = contact)
-
-        Spacer(Modifier.width(16.dp))
-
+        Spacer(Modifier.width(rowGap))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = contact.name,
@@ -167,7 +127,7 @@ private fun ContactRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(namePhoneGap))
             Text(
                 text = contact.phone,
                 style = MaterialTheme.typography.bodyMedium,
@@ -181,27 +141,29 @@ private fun ContactRow(
 
 @Composable
 private fun ContactAvatar(contact: Contact) {
-    val color = AvatarColors[(contact.id % AvatarColors.size).toInt()]
+    val avatarSize = dimensionResource(R.dimen.contact_avatar_size)
+    val fallbackLetter = contact.name.firstOrNull()?.uppercaseChar()?.toString()
+        ?: stringResource(R.string.avatar_fallback)
 
     if (contact.photo != null) {
         AsyncImage(
             model = contact.photo,
             contentDescription = contact.name,
             modifier = Modifier
-                .size(48.dp)
+                .size(avatarSize)
                 .clip(CircleShape),
             contentScale = ContentScale.Crop,
         )
     } else {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(avatarSize)
                 .clip(CircleShape)
-                .background(color),
+                .background(avatarColorForContact(contact.id)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = contact.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                text = fallbackLetter,
                 color = MaterialTheme.colorScheme.onPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
@@ -212,7 +174,7 @@ private fun ContactAvatar(contact: Contact) {
 
 @Composable
 fun EmptyPlaceholder(
-    text: String,
+    message: String,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -220,21 +182,25 @@ fun EmptyPlaceholder(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text,
+            text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-private fun groupContacts(contacts: List<Contact>): List<Pair<Char, List<Contact>>> {
+private fun groupContactsByLetter(contacts: List<Contact>): List<Pair<Char, List<Contact>>> {
     return contacts
-        .groupBy { it.name.firstOrNull()?.uppercaseChar() ?: '#' }
+        .groupBy { contact ->
+            contact.name.firstOrNull()?.uppercaseChar() ?: AppConstants.CONTACTS_GROUP_OTHER
+        }
         .toList()
         .sortedWith(
             compareBy<Pair<Char, List<Contact>>> { (letter, _) ->
-                if (letter == '#') 1 else 0
+                if (letter == AppConstants.CONTACTS_GROUP_OTHER) 1 else 0
             }.thenBy { it.first },
         )
-        .map { (letter, list) -> letter to list.sortedBy { it.name.lowercase() } }
+        .map { (letter, group) ->
+            letter to group.sortedBy { it.name.lowercase() }
+        }
 }
