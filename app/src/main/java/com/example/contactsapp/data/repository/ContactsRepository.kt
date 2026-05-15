@@ -1,6 +1,7 @@
 package com.example.contactsapp.data.repository
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import com.example.contactsapp.data.model.Contact
@@ -11,65 +12,58 @@ import javax.inject.Singleton
 
 @Singleton
 class ContactsRepository @Inject constructor(
-    private val resolver: ContentResolver
+    private val contentResolver: ContentResolver,
 ) {
 
-    suspend fun getContacts(): List<Contact> = withContext(Dispatchers.IO) {
-        val cursor = resolver.query(
+    suspend fun getContactList(): List<Contact> = withContext(Dispatchers.IO) {
+        val cursor = contentResolver.query(
             Phone.CONTENT_URI,
-            PROJECTION,
+            ContactsQuery.projection,
             null,
             null,
-            "${Phone.DISPLAY_NAME} ASC"
+            ContactsQuery.SORT_ORDER,
         ) ?: return@withContext emptyList()
 
-        val contacts = mutableMapOf<Long, Contact>()
-        val types = mutableMapOf<Long, Int>()
+        cursor.use { readContactsFromCursor(it) }
+    }
 
-        cursor.use { c ->
-            val idCol = c.getColumnIndexOrThrow(Phone.CONTACT_ID)
-            val nameCol = c.getColumnIndexOrThrow(Phone.DISPLAY_NAME)
-            val numberCol = c.getColumnIndexOrThrow(Phone.NUMBER)
-            val typeCol = c.getColumnIndexOrThrow(Phone.TYPE)
-            val photoCol = c.getColumnIndexOrThrow(Phone.PHOTO_URI)
+    private fun readContactsFromCursor(cursor: Cursor): List<Contact> {
+        val contactById = mutableMapOf<Long, Contact>()
+        val phoneTypeById = mutableMapOf<Long, Int>()
 
-            while (c.moveToNext()) {
-                val id = c.getLong(idCol)
-                val name = c.getString(nameCol)?.trim().orEmpty()
-                if (name.isEmpty()) continue
+        val idColumn = cursor.getColumnIndexOrThrow(Phone.CONTACT_ID)
+        val nameColumn = cursor.getColumnIndexOrThrow(Phone.DISPLAY_NAME)
+        val numberColumn = cursor.getColumnIndexOrThrow(Phone.NUMBER)
+        val typeColumn = cursor.getColumnIndexOrThrow(Phone.TYPE)
+        val photoColumn = cursor.getColumnIndexOrThrow(Phone.PHOTO_URI)
 
-                val number = c.getString(numberCol)?.trim().orEmpty()
-                if (number.isEmpty()) continue
+        while (cursor.moveToNext()) {
+            val contactId = cursor.getLong(idColumn)
+            val name = cursor.getString(nameColumn)?.trim().orEmpty()
+            if (name.isEmpty()) continue
 
-                val type = c.getInt(typeCol)
-                val photo = c.getString(photoCol)?.let(Uri::parse)
+            val phoneNumber = cursor.getString(numberColumn)?.trim().orEmpty()
+            if (phoneNumber.isEmpty()) continue
 
-                val contact = Contact(id, name, number, photo)
+            val phoneType = cursor.getInt(typeColumn)
+            val photoUri = cursor.getString(photoColumn)?.let(Uri::parse)
+            val contact = Contact(contactId, name, phoneNumber, photoUri)
 
-                if (!contacts.containsKey(id)) {
-                    contacts[id] = contact
-                    types[id] = type
-                    continue
-                }
-
-                val oldType = types[id]!!
-                if (type == Phone.TYPE_MOBILE && oldType != Phone.TYPE_MOBILE) {
-                    contacts[id] = contact
-                    types[id] = type
-                }
+            if (shouldReplacePhone(contactId, phoneType, phoneTypeById)) {
+                contactById[contactId] = contact
+                phoneTypeById[contactId] = phoneType
             }
         }
 
-        contacts.values.sortedBy { it.name.lowercase() }
+        return contactById.values.sortedBy { it.name.lowercase() }
     }
 
-    companion object {
-        private val PROJECTION = arrayOf(
-            Phone.CONTACT_ID,
-            Phone.DISPLAY_NAME,
-            Phone.NUMBER,
-            Phone.TYPE,
-            Phone.PHOTO_URI,
-        )
+    private fun shouldReplacePhone(
+        contactId: Long,
+        newType: Int,
+        phoneTypeById: Map<Long, Int>,
+    ): Boolean {
+        val oldType = phoneTypeById[contactId] ?: return true
+        return newType == Phone.TYPE_MOBILE && oldType != Phone.TYPE_MOBILE
     }
 }
